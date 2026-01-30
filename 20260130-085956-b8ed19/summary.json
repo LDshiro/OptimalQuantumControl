@@ -1,0 +1,7 @@
+{
+  "success": false,
+  "message": "STOP: TOTAL NO. OF ITERATIONS REACHED LIMIT",
+  "n_iter": 400,
+  "j_final": 0.40928267141761604,
+  "rf_power": 1083.1788311890057
+}

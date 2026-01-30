@@ -1,0 +1,10 @@
+# Core runtime
+numpy
+numba
+scipy
+jax[cpu]
+
+# Development tooling
+black
+ruff
+pytest

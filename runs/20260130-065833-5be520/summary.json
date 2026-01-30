@@ -1,0 +1,7 @@
+{
+  "success": true,
+  "message": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+  "n_iter": 0,
+  "j_final": 1.9950553105621915,
+  "rf_power": 182.25
+}
