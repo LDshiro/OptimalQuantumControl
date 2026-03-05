@@ -1,7 +1,0 @@
-{
-  "success": false,
-  "message": "ERROR: FACTR < 0",
-  "n_iter": 0,
-  "j_final": 0.0,
-  "rf_power": 182.25
-}

@@ -18,25 +18,23 @@ def initial_dephased_states_nb(offsets_all: np.ndarray, t_dephase: float) -> np.
 
 @njit(cache=True, fastmath=True)
 def forward_bloch_refocus_nb(
-    r: np.ndarray,
-    theta: np.ndarray,
+    ux: np.ndarray,
+    uy: np.ndarray,
     offsets_all: np.ndarray,
     b1_all: np.ndarray,
     dt: float,
     t_dephase: float,
 ) -> np.ndarray:
-    nt = r.size
+    nt = ux.size
     n = offsets_all.size
     n_free = int(t_dephase / dt + 0.5)
     nt_total = nt + n_free
     final_states = np.zeros((n, 3), dtype=np.float64)
-    cos_t = np.cos(theta)
-    sin_t = np.sin(theta)
     bx_base = np.zeros(nt_total, dtype=np.float64)
     by_base = np.zeros(nt_total, dtype=np.float64)
     for k in range(nt):
-        bx_base[k] = r[k] * cos_t[k]
-        by_base[k] = r[k] * sin_t[k]
+        bx_base[k] = ux[k]
+        by_base[k] = uy[k]
     for i in range(n):
         angle = offsets_all[i] * t_dephase
         mx = np.cos(angle)
@@ -67,21 +65,20 @@ def objective_grad_nb(
     dt: float,
     t_dephase: float,
     lam_rf: float,
+    lam_s: float,
     target: np.ndarray,
 ) -> tuple[float, np.ndarray]:
     nt = x.size // 2
-    r = x[:nt]
-    theta = x[nt:]
+    ux = x[:nt]
+    uy = x[nt:]
     n = offsets_all.size
     n_free = int(t_dephase / dt + 0.5)
     nt_total = nt + n_free
-    cos_t = np.cos(theta)
-    sin_t = np.sin(theta)
     bx_base = np.zeros(nt_total, dtype=np.float64)
     by_base = np.zeros(nt_total, dtype=np.float64)
     for k in range(nt):
-        bx_base[k] = r[k] * cos_t[k]
-        by_base[k] = r[k] * sin_t[k]
+        bx_base[k] = ux[k]
+        by_base[k] = uy[k]
     m = np.empty((nt_total + 1, 3), dtype=np.float64)
     g_b1x = np.zeros(nt_total, dtype=np.float64)
     g_b1y = np.zeros(nt_total, dtype=np.float64)
@@ -137,22 +134,28 @@ def objective_grad_nb(
     if lam_rf != 0.0 and nt > 0:
         rf_acc = 0.0
         for k in range(nt):
-            rf_acc += r[k] * r[k]
+            rf_acc += ux[k] * ux[k] + uy[k] * uy[k]
         j_total += lam_rf * dt * rf_acc
-    grad_r = np.zeros(nt, dtype=np.float64)
-    grad_theta = np.zeros(nt, dtype=np.float64)
-    scale = 2.0 * lam_rf * dt
-    for k in range(nt):
-        gm_bx = g_b1x[k]
-        gm_by = g_b1y[k]
-        c = cos_t[k]
-        s = sin_t[k]
-        rm = r[k]
-        grad_r[k] = gm_bx * c + gm_by * s + scale * rm
-        grad_theta[k] = -gm_bx * rm * s + gm_by * rm * c
+        scale = 2.0 * lam_rf * dt
+        for k in range(nt):
+            g_b1x[k] += scale * ux[k]
+            g_b1y[k] += scale * uy[k]
+
+    if lam_s != 0.0 and nt > 1:
+        smooth_acc = 0.0
+        coef = 2.0 * lam_s / dt
+        for k in range(nt - 1):
+            dx = ux[k + 1] - ux[k]
+            dy = uy[k + 1] - uy[k]
+            smooth_acc += dx * dx + dy * dy
+            g_b1x[k] += -coef * dx
+            g_b1x[k + 1] += coef * dx
+            g_b1y[k] += -coef * dy
+            g_b1y[k + 1] += coef * dy
+        j_total += (lam_s / dt) * smooth_acc
 
     grad = np.empty(x.size, dtype=np.float64)
     for k in range(nt):
-        grad[k] = grad_r[k]
-        grad[nt + k] = grad_theta[k]
+        grad[k] = g_b1x[k]
+        grad[nt + k] = g_b1y[k]
     return j_total, grad

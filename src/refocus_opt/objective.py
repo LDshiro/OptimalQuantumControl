@@ -28,6 +28,7 @@ def objective_and_grad(
         config.dt,
         config.t_dephase,
         config.lam_rf,
+        config.lam_s,
         target,
     )
 
@@ -49,10 +50,10 @@ def forward_bloch_refocus(
     if grid is None:
         grid = make_grid(config)
     x = np.asarray(x, dtype=float)
-    r, theta = split_x(x, config.nt_pulse)
+    ux, uy = split_x(x, config.nt_pulse)
     return forward_bloch_refocus_nb(
-        r,
-        theta,
+        ux,
+        uy,
         grid.offsets_all,
         grid.b1_all,
         config.dt,

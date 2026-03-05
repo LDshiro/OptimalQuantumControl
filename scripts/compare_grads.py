@@ -28,6 +28,7 @@ class Case:
     b1_max: float
     b1_n: int
     lam_rf: float
+    lam_s: float
     target: tuple[float, float, float]
     seed: int = 0
     x_scale: float = 0.5
@@ -54,6 +55,7 @@ def _compare_case(case: Case) -> dict[str, float]:
         case.dt,
         case.t_dephase,
         case.lam_rf,
+        case.lam_s,
         target,
     )
     objective_and_grad_autodiff(
@@ -63,6 +65,7 @@ def _compare_case(case: Case) -> dict[str, float]:
         case.dt,
         case.t_dephase,
         case.lam_rf,
+        case.lam_s,
         target,
     )
 
@@ -73,6 +76,7 @@ def _compare_case(case: Case) -> dict[str, float]:
         case.dt,
         case.t_dephase,
         case.lam_rf,
+        case.lam_s,
         target,
     )
     j_ad, g_ad = objective_and_grad_autodiff(
@@ -82,6 +86,7 @@ def _compare_case(case: Case) -> dict[str, float]:
         case.dt,
         case.t_dephase,
         case.lam_rf,
+        case.lam_s,
         target,
     )
 
@@ -122,6 +127,7 @@ def main() -> int:
             b1_max=1.1,
             b1_n=2,
             lam_rf=1e-3,
+            lam_s=0.0,
             target=(-1.0, 0.0, 0.0),
             seed=0,
         ),
@@ -137,6 +143,7 @@ def main() -> int:
             b1_max=1.15,
             b1_n=3,
             lam_rf=1e-4,
+            lam_s=0.0,
             target=(-1.0, 0.0, 0.0),
             seed=1,
         ),
@@ -152,6 +159,7 @@ def main() -> int:
             b1_max=1.1,
             b1_n=3,
             lam_rf=0.0,
+            lam_s=0.0,
             target=(-0.5, 0.2, 0.1),
             seed=2,
         ),
@@ -167,6 +175,7 @@ def main() -> int:
             b1_max=1.1,
             b1_n=3,
             lam_rf=1e-6,
+            lam_s=0.0,
             target=(-1.0, 0.0, 0.0),
             seed=3,
         ),
@@ -182,6 +191,7 @@ def main() -> int:
             b1_max=1.2,
             b1_n=4,
             lam_rf=1e-5,
+            lam_s=0.0,
             target=(-1.0, 0.0, 0.0),
             seed=4,
         ),
@@ -197,6 +207,7 @@ def main() -> int:
             b1_max=1.1,
             b1_n=2,
             lam_rf=1e-4,
+            lam_s=0.0,
             target=(-1.0, 0.0, 0.0),
             seed=5,
         ),

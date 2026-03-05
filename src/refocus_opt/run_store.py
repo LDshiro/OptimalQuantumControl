@@ -17,6 +17,7 @@ from .utils import (
     get_package_version,
     make_run_id,
     rf_power,
+    ux_uy_to_r_theta,
     write_json,
 )
 
@@ -42,12 +43,16 @@ def save_run(
 
     write_json(run_dir / "config.json", config_to_dict(config))
 
+    ux_opt = result.ux_opt
+    uy_opt = result.uy_opt
+    r_opt, theta_opt = ux_uy_to_r_theta(ux_opt, uy_opt)
+
     summary = {
         "success": result.success,
         "message": result.message,
         "n_iter": result.n_iter,
         "j_final": result.j_final,
-        "rf_power": rf_power(result.r_opt, config.dt),
+        "rf_power": rf_power(ux_opt, uy_opt, config.dt),
     }
     write_json(run_dir / "summary.json", summary)
 
@@ -60,8 +65,10 @@ def save_run(
     np.savez_compressed(
         run_dir / "final.npz",
         x_opt=result.x_opt,
-        r_opt=result.r_opt,
-        theta_opt=result.theta_opt,
+        ux_opt=ux_opt,
+        uy_opt=uy_opt,
+        r_opt=r_opt,
+        theta_opt=theta_opt,
     )
 
     meta = {

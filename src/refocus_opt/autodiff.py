@@ -29,6 +29,7 @@ def _objective_value_jax(
     dt: float,
     t_dephase: float,
     lam_rf: float,
+    lam_s: float,
     target: Any,
 ) -> Any:
     _jax, jnp = _ensure_jax()
@@ -38,18 +39,16 @@ def _objective_value_jax(
     target = jnp.asarray(target, dtype=jnp.float64)
 
     nt = x.shape[0] // 2
-    r = x[:nt]
-    theta = x[nt:]
-    cos_t = jnp.cos(theta)
-    sin_t = jnp.sin(theta)
+    ux = x[:nt]
+    uy = x[nt:]
 
     n_free = int(t_dephase / dt + 0.5)
     nt_total = int(nt) + n_free
 
     bx_base = jnp.zeros((nt_total,), dtype=jnp.float64)
     by_base = jnp.zeros((nt_total,), dtype=jnp.float64)
-    bx_base = bx_base.at[:nt].set(r * cos_t)
-    by_base = by_base.at[:nt].set(r * sin_t)
+    bx_base = bx_base.at[:nt].set(ux)
+    by_base = by_base.at[:nt].set(uy)
 
     angle = offsets_all * t_dephase
     mx = jnp.cos(angle)
@@ -71,8 +70,14 @@ def _objective_value_jax(
     dy = my - target[1]
     dz = mz - target[2]
     j_state = 0.5 * jnp.sum(dx * dx + dy * dy + dz * dz)
-    j_rf = lam_rf * dt * jnp.sum(r * r)
-    return j_state + j_rf
+    j_rf = lam_rf * dt * jnp.sum(ux * ux + uy * uy)
+    if lam_s != 0.0 and nt > 1:
+        dx_u = ux[1:] - ux[:-1]
+        dy_u = uy[1:] - uy[:-1]
+        j_smooth = (lam_s / dt) * jnp.sum(dx_u * dx_u + dy_u * dy_u)
+    else:
+        j_smooth = 0.0
+    return j_state + j_rf + j_smooth
 
 
 def objective_and_grad_autodiff(
@@ -82,6 +87,7 @@ def objective_and_grad_autodiff(
     dt: float,
     t_dephase: float,
     lam_rf: float,
+    lam_s: float,
     target: np.ndarray,
     *,
     jit: bool = False,
@@ -91,7 +97,7 @@ def objective_and_grad_autodiff(
 
     def objective(x_var: Any) -> Any:
         return _objective_value_jax(
-            x_var, offsets_all, b1_all, dt, t_dephase, lam_rf, target
+            x_var, offsets_all, b1_all, dt, t_dephase, lam_rf, lam_s, target
         )
 
     if jit:
@@ -122,6 +128,7 @@ def objective_and_grad_autodiff_config(
         config.dt,
         config.t_dephase,
         config.lam_rf,
+        config.lam_s,
         target,
         jit=jit,
     )

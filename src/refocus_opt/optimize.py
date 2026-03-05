@@ -10,7 +10,7 @@ from .config import RefocusConfig
 from .grid import make_grid
 from .numba_kernels import objective_grad_nb
 from .progress import ProgressLogger, utc_now
-from .utils import build_bounds, initial_guess, rf_power, split_x
+from .utils import build_bounds, initial_guess, rf_power, split_x, ux_uy_to_r_theta
 
 
 @dataclass
@@ -25,12 +25,22 @@ class OptimizationResult:
     history_iter: np.ndarray
 
     @property
-    def r_opt(self) -> np.ndarray:
+    def ux_opt(self) -> np.ndarray:
         return split_x(self.x_opt, self.x_opt.size // 2)[0]
 
     @property
-    def theta_opt(self) -> np.ndarray:
+    def uy_opt(self) -> np.ndarray:
         return split_x(self.x_opt, self.x_opt.size // 2)[1]
+
+    @property
+    def r_opt(self) -> np.ndarray:
+        ux, uy = split_x(self.x_opt, self.x_opt.size // 2)
+        return ux_uy_to_r_theta(ux, uy)[0]
+
+    @property
+    def theta_opt(self) -> np.ndarray:
+        ux, uy = split_x(self.x_opt, self.x_opt.size // 2)
+        return ux_uy_to_r_theta(ux, uy)[1]
 
 
 def run_optimization(
@@ -38,6 +48,7 @@ def run_optimization(
     progress_logger: ProgressLogger | None = None,
     grad_method: str = "analytic",
     autodiff_jit: bool = False,
+    opt_method: str = "L-BFGS",
 ) -> OptimizationResult:
     grid = make_grid(config)
     x0 = initial_guess(config)
@@ -62,6 +73,7 @@ def run_optimization(
                 config.dt,
                 config.t_dephase,
                 config.lam_rf,
+                config.lam_s,
                 target,
             )
 
@@ -75,6 +87,7 @@ def run_optimization(
                 config.dt,
                 config.t_dephase,
                 config.lam_rf,
+                config.lam_s,
                 target,
                 jit=autodiff_jit,
             )
@@ -100,7 +113,8 @@ def run_optimization(
         history_j.append(float(value))
         history_iter.append(iter_count)
         if progress_logger is not None:
-            rf = rf_power(xk_copy[: config.nt_pulse], config.dt)
+            ux_k, uy_k = split_x(xk_copy, config.nt_pulse)
+            rf = rf_power(ux_k, uy_k, config.dt)
             progress_logger.append_progress(
                 {
                     "iter": iter_count,
@@ -126,15 +140,22 @@ def run_optimization(
         last_j = float(value)
         return value, grad
 
+    method = opt_method.strip().upper()
+    if method not in {"L-BFGS", "BFGS"}:
+        raise ValueError(f"Unknown opt_method: {opt_method}")
+    scipy_method = "L-BFGS-B" if method == "L-BFGS" else "BFGS"
+    use_bounds = scipy_method == "L-BFGS-B"
+
     result = minimize(
         fun,
         x0,
-        method="L-BFGS-B",
+        method=scipy_method,
         jac=True,
-        bounds=bounds,
+        bounds=bounds if use_bounds else None,
         options={
             "maxiter": config.solver_maxiter,
             "ftol": config.solver_ftol,
+            "gtol": 1e-12,
         },
         callback=callback,
     )

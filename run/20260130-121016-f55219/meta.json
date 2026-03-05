@@ -1,0 +1,8 @@
+{
+  "created_utc": "2026-01-30T12:10:22.743639+00:00",
+  "python": "3.12.1",
+  "numpy": "2.0.2",
+  "scipy": "1.14.1",
+  "numba": "0.60.0",
+  "git_commit": "aa16c2ec2a9a684ceee338abcbaa1d18551a4a4a"
+}

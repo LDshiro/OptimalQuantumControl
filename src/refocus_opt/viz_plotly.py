@@ -1,17 +1,20 @@
 from __future__ import annotations
 
+from typing import Iterable
+
 import numpy as np
 import plotly.graph_objects as go
 
 
 def _wireframe_traces(
+    *,
     radius: float = 1.0,
-    n_lat: int = 7,
-    n_lon: int = 12,
-    color: str = "rgba(90, 90, 90, 0.5)",
+    n_lat: int = 6,
+    n_lon: int = 9,
+    color: str = "rgba(80, 80, 80, 0.5)",
 ) -> list[go.Scatter3d]:
     traces: list[go.Scatter3d] = []
-    u = np.linspace(0.0, 2.0 * np.pi, 80)
+    u = np.linspace(0.0, 2.0 * np.pi, 72)
 
     latitudes = np.linspace(-0.5 * np.pi, 0.5 * np.pi, n_lat)
     for lat in latitudes:
@@ -31,7 +34,7 @@ def _wireframe_traces(
             )
         )
 
-    v = np.linspace(-0.5 * np.pi, 0.5 * np.pi, 80)
+    v = np.linspace(-0.5 * np.pi, 0.5 * np.pi, 72)
     longitudes = np.linspace(0.0, 2.0 * np.pi, n_lon, endpoint=False)
     for lon in longitudes:
         x = radius * np.cos(v) * np.cos(lon)
@@ -53,12 +56,13 @@ def _wireframe_traces(
 
 
 def _axis_traces(
-    extent: float = 1.1,
+    *,
+    axis_extent: float = 1.1,
     color: str = "rgba(50, 50, 50, 0.6)",
 ) -> list[go.Scatter3d]:
     return [
         go.Scatter3d(
-            x=[-extent, extent],
+            x=[-axis_extent, axis_extent],
             y=[0.0, 0.0],
             z=[0.0, 0.0],
             mode="lines",
@@ -68,7 +72,7 @@ def _axis_traces(
         ),
         go.Scatter3d(
             x=[0.0, 0.0],
-            y=[-extent, extent],
+            y=[-axis_extent, axis_extent],
             z=[0.0, 0.0],
             mode="lines",
             line={"color": color, "width": 4},
@@ -78,7 +82,7 @@ def _axis_traces(
         go.Scatter3d(
             x=[0.0, 0.0],
             y=[0.0, 0.0],
-            z=[-extent, extent],
+            z=[-axis_extent, axis_extent],
             mode="lines",
             line={"color": color, "width": 4},
             hoverinfo="skip",
@@ -87,55 +91,40 @@ def _axis_traces(
     ]
 
 
-def _axis_label_traces(
-    extent: float = 1.1,
-    color: str = "rgba(30, 30, 30, 0.85)",
-    label_scale: float = 0.95,
-) -> list[go.Scatter3d]:
-    e = extent * label_scale
-    labels = [
-        (e, 0.0, 0.0, "|+⟩"),
-        (-e, 0.0, 0.0, "|-⟩"),
-        (0.0, e, 0.0, "|+i⟩"),
-        (0.0, -e, 0.0, "|-i⟩"),
-        (0.0, 0.0, e, "|0⟩"),
-        (0.0, 0.0, -e, "|1⟩"),
-    ]
-    traces: list[go.Scatter3d] = []
-    for x, y, z, text in labels:
-        traces.append(
-            go.Scatter3d(
-                x=[x],
-                y=[y],
-                z=[z],
-                mode="text",
-                text=[text],
-                textfont={"color": color, "size": 32},
-                hoverinfo="skip",
-                showlegend=False,
-            )
-        )
-    return traces
+def _downsample_traj(
+    traj: np.ndarray, downsample: int
+) -> tuple[np.ndarray, np.ndarray]:
+    downsample = max(1, int(downsample))
+    k, t_total, _ = traj.shape
+    indices = np.arange(0, t_total, downsample, dtype=int)
+    return traj[:, indices, :], indices
+
+
+def _as_list(values: Iterable[int]) -> list[int]:
+    return [int(v) for v in values]
 
 
 def build_bloch_figure(
-    traj_subset: np.ndarray,
+    traj: np.ndarray,
     t_idx: int,
     vector_spin: int,
     downsample: int,
     *,
     radius: float = 1.0,
-    extent: float = 1.1,
+    extent: float = 1.15,
+    axis_extent: float = 1.1,
     height: int | None = 700,
+    show_endpoints: bool = True,
 ) -> go.Figure:
-    if traj_subset.ndim != 3 or traj_subset.shape[2] != 3:
-        raise ValueError("traj_subset must have shape (K, T, 3).")
+    if traj.ndim != 3 or traj.shape[2] != 3:
+        raise ValueError("traj must have shape (K, T, 3).")
 
-    downsample = max(1, int(downsample))
-    k, t_total, _ = traj_subset.shape
+    k, t_total, _ = traj.shape
+    data: list[go.Scatter3d] = []
+    data.extend(_wireframe_traces(radius=radius))
+    data.extend(_axis_traces(axis_extent=axis_extent))
+
     if k == 0:
-        data = _wireframe_traces(radius=radius) + _axis_traces(extent=extent)
-        data.extend(_axis_label_traces(extent=extent))
         fig = go.Figure(data=data)
         fig.update_layout(
             scene={
@@ -152,19 +141,17 @@ def build_bloch_figure(
     t_idx = int(np.clip(t_idx, 0, t_total - 1))
     vector_spin = int(np.clip(vector_spin, 0, k - 1))
 
-    data: list[go.Scatter3d] = []
-    data.extend(_wireframe_traces(radius=radius))
-    data.extend(_axis_traces(extent=extent))
-    data.extend(_axis_label_traces(extent=extent))
+    traj_ds, ds_idx = _downsample_traj(traj, downsample)
 
-    traj_ds = traj_subset[:, ::downsample, :]
+    starts = traj_ds[:, 0, :]
+    ends = traj_ds[:, -1, :]
     for i in range(k):
-        traj = traj_ds[i]
+        line = traj_ds[i]
         data.append(
             go.Scatter3d(
-                x=traj[:, 0],
-                y=traj[:, 1],
-                z=traj[:, 2],
+                x=line[:, 0],
+                y=line[:, 1],
+                z=line[:, 2],
                 mode="lines",
                 line={"width": 3},
                 name=f"spin {i}",
@@ -172,12 +159,36 @@ def build_bloch_figure(
             )
         )
 
-    vec = traj_subset[vector_spin, t_idx]
+    if show_endpoints:
+        data.append(
+            go.Scatter3d(
+                x=starts[:, 0],
+                y=starts[:, 1],
+                z=starts[:, 2],
+                mode="markers",
+                marker={"size": 3, "color": "rgba(60, 60, 60, 0.8)"},
+                hoverinfo="skip",
+                showlegend=False,
+            )
+        )
+        data.append(
+            go.Scatter3d(
+                x=ends[:, 0],
+                y=ends[:, 1],
+                z=ends[:, 2],
+                mode="markers",
+                marker={"size": 3, "color": "rgba(30, 30, 30, 0.9)"},
+                hoverinfo="skip",
+                showlegend=False,
+            )
+        )
+
+    vec = traj[vector_spin, t_idx]
     data.append(
         go.Scatter3d(
-            x=[0.0, vec[0]],
-            y=[0.0, vec[1]],
-            z=[0.0, vec[2]],
+            x=[0.0, float(vec[0])],
+            y=[0.0, float(vec[1])],
+            z=[0.0, float(vec[2])],
             mode="lines+markers",
             line={"color": "rgba(200, 50, 50, 0.9)", "width": 6},
             marker={"size": 4},
@@ -197,4 +208,11 @@ def build_bloch_figure(
         height=height,
         margin={"l": 0, "r": 0, "t": 0, "b": 0},
     )
+    fig.update_traces(hoverinfo="skip", selector={"mode": "lines"})
+    fig.update_layout(
+        scene_camera={
+            "eye": {"x": 1.6, "y": 1.6, "z": 0.8},
+        }
+    )
+    fig.layout.meta = {"time_index_map": _as_list(ds_idx)}
     return fig

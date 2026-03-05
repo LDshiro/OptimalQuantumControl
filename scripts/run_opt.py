@@ -5,14 +5,19 @@ import os
 import sys
 from pathlib import Path
 
-from refocus_opt import (
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src"
+if str(SRC) not in sys.path:
+    sys.path.append(str(SRC))
+
+from refocus_opt import (  # noqa: E402
     ProgressLogger,
     RefocusConfig,
     run_optimization,
     save_run,
     utc_now,
 )
-from refocus_opt.utils import make_run_id
+from refocus_opt.utils import make_run_id  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
@@ -43,6 +48,12 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Enable JAX JIT for autodiff (optional).",
     )
+    parser.add_argument(
+        "--opt-method",
+        choices=("L-BFGS", "BFGS"),
+        default="L-BFGS",
+        help="Optimization method: L-BFGS or BFGS (default: L-BFGS).",
+    )
     return parser.parse_args()
 
 
@@ -71,6 +82,7 @@ def main() -> int:
             progress_logger=progress_logger,
             grad_method=args.grad_method,
             autodiff_jit=args.autodiff_jit,
+            opt_method=args.opt_method,
         )
         if progress_logger is not None:
             progress_logger.mark_done(utc_now())

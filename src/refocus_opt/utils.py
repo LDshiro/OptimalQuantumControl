@@ -22,36 +22,50 @@ def split_x(x: np.ndarray, nt_pulse: int) -> tuple[np.ndarray, np.ndarray]:
     return x[:nt_pulse], x[nt_pulse:]
 
 
-def pack_x(r: np.ndarray, theta: np.ndarray) -> np.ndarray:
-    r = np.asarray(r, dtype=float)
-    theta = np.asarray(theta, dtype=float)
-    return np.concatenate([r, theta])
+def pack_x(ux: np.ndarray, uy: np.ndarray) -> np.ndarray:
+    ux = np.asarray(ux, dtype=float)
+    uy = np.asarray(uy, dtype=float)
+    return np.concatenate([ux, uy])
+
+
+def ux_uy_to_r_theta(ux: np.ndarray, uy: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    ux = np.asarray(ux, dtype=float)
+    uy = np.asarray(uy, dtype=float)
+    r = np.sqrt(ux * ux + uy * uy)
+    theta = np.arctan2(uy, ux)
+    return r, theta
 
 
 def initial_guess(config: RefocusConfig) -> np.ndarray:
-    r_init = np.full(
-        config.nt_pulse,
-        config.init_r_value + config.init_r_add,
-        dtype=float,
-    )
-    theta_init = np.full(config.nt_pulse, config.init_theta_value, dtype=float)
-    return pack_x(r_init, theta_init)
+    nt = int(config.nt_pulse)
+    if nt <= 0:
+        return pack_x(np.zeros(0, dtype=float), np.zeros(0, dtype=float))
+    center = 0.5 * (nt - 1)
+    scale = center if center > 0.0 else 1.0
+    x = (np.arange(nt, dtype=float) - center) / scale
+    # np.sinc uses sin(pi * x) / (pi * x)
+    ux_init = config.init_ux_add + config.init_ux_value * np.sinc(x)
+    uy_init = config.init_uy_add + config.init_uy_value * np.sinc(x)
+    return pack_x(ux_init, uy_init)
 
 
 def build_bounds(config: RefocusConfig) -> list[tuple[float, float]]:
     bounds: list[tuple[float, float]] = []
     for _ in range(config.nt_pulse):
-        bounds.append((config.bound_r_min, config.bound_r_max))
+        bounds.append((config.bound_ux_min, config.bound_ux_max))
     for _ in range(config.nt_pulse):
-        bounds.append((config.bound_theta_min, config.bound_theta_max))
+        bounds.append((config.bound_uy_min, config.bound_uy_max))
     return bounds
 
 
-def rf_power(r: np.ndarray, dt: float = 1.0) -> float:
-    r = np.asarray(r, dtype=float)
-    if r.size == 0:
+def rf_power(ux: np.ndarray, uy: np.ndarray | None = None, dt: float = 1.0) -> float:
+    ux = np.asarray(ux, dtype=float)
+    if ux.size == 0:
         return 0.0
-    return float(dt * np.sum(r * r))
+    if uy is None:
+        return float(dt * np.sum(ux * ux))
+    uy = np.asarray(uy, dtype=float)
+    return float(dt * np.sum(ux * ux + uy * uy))
 
 
 def make_run_id() -> str:

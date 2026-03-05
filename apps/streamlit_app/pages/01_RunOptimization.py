@@ -30,6 +30,8 @@ from refocus_opt.viz_plotly import build_bloch_figure  # noqa: E402
 def _init_session_state() -> None:
     if "runs_root" not in st.session_state:
         st.session_state["runs_root"] = "runs"
+    if "use_custom_runs_root" not in st.session_state:
+        st.session_state["use_custom_runs_root"] = False
     if "selected_run_id" not in st.session_state:
         st.session_state["selected_run_id"] = None
     if "active_run_id" not in st.session_state:
@@ -42,6 +44,8 @@ def _init_session_state() -> None:
         st.session_state["grad_method"] = "analytic"
     if "autodiff_jit" not in st.session_state:
         st.session_state["autodiff_jit"] = False
+    if "opt_method" not in st.session_state:
+        st.session_state["opt_method"] = "L-BFGS"
 
 
 def _example_paths() -> list[Path]:
@@ -56,22 +60,24 @@ def _default_config() -> dict[str, Any]:
         "nt_pulse": 2000,
         "dt": 0.0005,
         "t_dephase": 0.1,
-        "offsets_min": -2.0,
-        "offsets_max": 2.0,
+        "offsets_min": -1.2,
+        "offsets_max": 1.2,
         "offsets_n": 10,
         "b1_min": 0.9,
         "b1_max": 1.1,
         "b1_n": 10,
-        "lam_rf": 8e-11,
+        "lam_rf": 0.0001,
+        "lam_s": 0.0,
         "target": [-1.0, 0.0, 0.0],
-        "init_r_value": 1.5,
-        "init_r_add": 12.0,
-        "init_theta_value": 0.0,
-        "bound_r_min": -120.0,
-        "bound_r_max": 120.0,
-        "bound_theta_min": -np.pi,
-        "bound_theta_max": np.pi,
-        "solver_maxiter": 200,
+        "init_ux_value": 5.0,
+        "init_ux_add": 0.0,
+        "init_uy_value": 5.0,
+        "init_uy_add": 0.0,
+        "bound_ux_min": -120.0,
+        "bound_ux_max": 120.0,
+        "bound_uy_min": -120.0,
+        "bound_uy_max": 120.0,
+        "solver_maxiter": 2000,
         "solver_ftol": 1e-12,
         "history_stride": 1,
     }
@@ -80,6 +86,25 @@ def _default_config() -> dict[str, Any]:
 def _normalize_config(config: dict[str, Any]) -> dict[str, Any]:
     normalized = _default_config()
     normalized.update(config)
+    if "lam_s" not in normalized:
+        normalized["lam_s"] = 0.0
+    if "init_ux_value" not in normalized or "init_uy_value" not in normalized:
+        r_value = float(normalized.get("init_r_value", 0.0))
+        r_add = float(normalized.get("init_r_add", 0.0))
+        theta_value = float(normalized.get("init_theta_value", 0.0))
+        c = np.cos(theta_value)
+        s = np.sin(theta_value)
+        normalized.setdefault("init_ux_value", r_value * c)
+        normalized.setdefault("init_ux_add", r_add * c)
+        normalized.setdefault("init_uy_value", r_value * s)
+        normalized.setdefault("init_uy_add", r_add * s)
+    if "bound_ux_min" not in normalized or "bound_uy_min" not in normalized:
+        bound_r_min = float(normalized.get("bound_r_min", -1.0))
+        bound_r_max = float(normalized.get("bound_r_max", 1.0))
+        normalized.setdefault("bound_ux_min", bound_r_min)
+        normalized.setdefault("bound_ux_max", bound_r_max)
+        normalized.setdefault("bound_uy_min", bound_r_min)
+        normalized.setdefault("bound_uy_max", bound_r_max)
     target = normalized.get("target", [-1.0, 0.0, 0.0])
     if not isinstance(target, (list, tuple)) or len(target) != 3:
         target = [-1.0, 0.0, 0.0]
@@ -212,13 +237,24 @@ _init_session_state()
 st.title("Run Optimization")
 
 st.sidebar.header("Run Settings")
-st.sidebar.text_input("runs_root", key="runs_root")
+use_custom = st.sidebar.checkbox("custom runs_root", key="use_custom_runs_root")
+if use_custom:
+    st.sidebar.text_input("runs_root", key="runs_root")
+else:
+    if st.session_state.get("runs_root") != "runs":
+        st.session_state["runs_root"] = "runs"
+    st.sidebar.text_input("runs_root", key="runs_root", disabled=True)
 st.sidebar.selectbox(
     "grad_method",
     ("analytic", "autodiff"),
     key="grad_method",
 )
 st.sidebar.checkbox("autodiff_jit", key="autodiff_jit")
+st.sidebar.selectbox(
+    "opt_method",
+    ("L-BFGS", "BFGS"),
+    key="opt_method",
+)
 
 example_paths = _example_paths()
 example_names = [path.name for path in example_paths]
@@ -242,111 +278,130 @@ if st.session_state["current_config"] is None:
 
 current = _normalize_config(st.session_state["current_config"])
 
-with st.sidebar.form("config_form"):
-    st.subheader("Optimization Config")
-    nt_pulse = st.number_input("nt_pulse", value=int(current["nt_pulse"]), step=1)
-    dt = st.number_input(
-        "dt",
-        value=float(current["dt"]),
-        min_value=1e-4,
-        format="%.6g",
-    )
-    t_dephase = st.number_input("t_dephase", value=float(current["t_dephase"]))
+st.sidebar.subheader("Optimization Config")
+st.sidebar.caption("Config updates automatically.")
+nt_pulse = st.sidebar.number_input("nt_pulse", value=int(current["nt_pulse"]), step=1)
+dt = st.sidebar.number_input(
+    "dt",
+    value=float(current["dt"]),
+    min_value=1e-4,
+    format="%.6g",
+)
+t_dephase = st.sidebar.number_input("t_dephase", value=float(current["t_dephase"]))
 
-    st.markdown("**Offsets**")
-    offsets_min = st.number_input("offsets_min", value=float(current["offsets_min"]))
-    offsets_max = st.number_input("offsets_max", value=float(current["offsets_max"]))
-    offsets_n = st.number_input(
-        "offsets_n",
-        value=int(current["offsets_n"]),
-        step=1,
-    )
+st.sidebar.markdown("**Offsets**")
+offsets_min = st.sidebar.number_input(
+    "offsets_min", value=float(current["offsets_min"])
+)
+offsets_max = st.sidebar.number_input(
+    "offsets_max", value=float(current["offsets_max"])
+)
+offsets_n = st.sidebar.number_input(
+    "offsets_n",
+    value=int(current["offsets_n"]),
+    step=1,
+)
 
-    st.markdown("**B1 scales**")
-    b1_min = st.number_input("b1_min", value=float(current["b1_min"]))
-    b1_max = st.number_input("b1_max", value=float(current["b1_max"]))
-    b1_n = st.number_input("b1_n", value=int(current["b1_n"]), step=1)
+st.sidebar.markdown("**B1 scales**")
+b1_min = st.sidebar.number_input("b1_min", value=float(current["b1_min"]))
+b1_max = st.sidebar.number_input("b1_max", value=float(current["b1_max"]))
+b1_n = st.sidebar.number_input("b1_n", value=int(current["b1_n"]), step=1)
 
-    st.markdown("**Target**")
-    target_mx = st.number_input("target_mx", value=float(current["target"][0]))
-    target_my = st.number_input("target_my", value=float(current["target"][1]))
-    target_mz = st.number_input("target_mz", value=float(current["target"][2]))
+st.sidebar.markdown("**Target**")
+target_mx = st.sidebar.number_input("target_mx", value=float(current["target"][0]))
+target_my = st.sidebar.number_input("target_my", value=float(current["target"][1]))
+target_mz = st.sidebar.number_input("target_mz", value=float(current["target"][2]))
 
-    lam_rf = st.number_input("lam_rf", value=float(current["lam_rf"]), format="%.6g")
+lam_rf = st.sidebar.number_input(
+    "lam_rf",
+    value=float(current["lam_rf"]),
+    max_value=10.0,
+    format="%.6g",
+)
+lam_s = st.sidebar.number_input(
+    "lam_s",
+    value=float(current["lam_s"]),
+    format="%.6g",
+)
 
-    st.markdown("**Initial guess**")
-    init_r_value = st.number_input(
-        "init_r_value",
-        value=float(current["init_r_value"]),
-    )
-    init_r_add = st.number_input("init_r_add", value=float(current["init_r_add"]))
-    init_theta_value = st.number_input(
-        "init_theta_value",
-        value=float(current["init_theta_value"]),
-    )
+st.sidebar.markdown("**Initial guess**")
+init_ux_value = st.sidebar.number_input(
+    "init_ux_value (sinc amplitude)",
+    value=float(current["init_ux_value"]),
+)
+init_ux_add = st.sidebar.number_input(
+    "init_ux_add (offset)",
+    value=float(current["init_ux_add"]),
+)
+init_uy_value = st.sidebar.number_input(
+    "init_uy_value (sinc amplitude)",
+    value=float(current["init_uy_value"]),
+)
+init_uy_add = st.sidebar.number_input(
+    "init_uy_add (offset)",
+    value=float(current["init_uy_add"]),
+)
 
-    st.markdown("**Bounds**")
-    bound_r_min = st.number_input(
-        "bound_r_min",
-        value=float(current["bound_r_min"]),
-    )
-    bound_r_max = st.number_input(
-        "bound_r_max",
-        value=float(current["bound_r_max"]),
-    )
-    bound_theta_min = st.number_input(
-        "bound_theta_min",
-        value=float(current["bound_theta_min"]),
-    )
-    bound_theta_max = st.number_input(
-        "bound_theta_max",
-        value=float(current["bound_theta_max"]),
-    )
+st.sidebar.markdown("**Bounds**")
+bound_ux_min = st.sidebar.number_input(
+    "bound_ux_min",
+    value=float(current["bound_ux_min"]),
+)
+bound_ux_max = st.sidebar.number_input(
+    "bound_ux_max",
+    value=float(current["bound_ux_max"]),
+)
+bound_uy_min = st.sidebar.number_input(
+    "bound_uy_min",
+    value=float(current["bound_uy_min"]),
+)
+bound_uy_max = st.sidebar.number_input(
+    "bound_uy_max",
+    value=float(current["bound_uy_max"]),
+)
 
-    st.markdown("**Solver**")
-    solver_maxiter = st.number_input(
-        "solver_maxiter",
-        value=int(current["solver_maxiter"]),
-        step=1,
-    )
-    solver_ftol = st.number_input(
-        "solver_ftol",
-        value=float(current["solver_ftol"]),
-        format="%.6g",
-    )
-    history_stride = st.number_input(
-        "history_stride",
-        value=int(current["history_stride"]),
-        step=1,
-    )
+st.sidebar.markdown("**Solver**")
+solver_maxiter = st.sidebar.number_input(
+    "solver_maxiter",
+    value=int(current["solver_maxiter"]),
+    step=1,
+)
+solver_ftol = st.sidebar.number_input(
+    "solver_ftol",
+    value=float(current["solver_ftol"]),
+    format="%.6g",
+)
+history_stride = st.sidebar.number_input(
+    "history_stride",
+    value=int(current["history_stride"]),
+    step=1,
+)
 
-    submitted = st.form_submit_button("Update config")
-
-if submitted:
-    st.session_state["current_config"] = {
-        "nt_pulse": int(nt_pulse),
-        "dt": float(dt),
-        "t_dephase": float(t_dephase),
-        "offsets_min": float(offsets_min),
-        "offsets_max": float(offsets_max),
-        "offsets_n": int(offsets_n),
-        "b1_min": float(b1_min),
-        "b1_max": float(b1_max),
-        "b1_n": int(b1_n),
-        "lam_rf": float(lam_rf),
-        "target": [float(target_mx), float(target_my), float(target_mz)],
-        "init_r_value": float(init_r_value),
-        "init_r_add": float(init_r_add),
-        "init_theta_value": float(init_theta_value),
-        "bound_r_min": float(bound_r_min),
-        "bound_r_max": float(bound_r_max),
-        "bound_theta_min": float(bound_theta_min),
-        "bound_theta_max": float(bound_theta_max),
-        "solver_maxiter": int(solver_maxiter),
-        "solver_ftol": float(solver_ftol),
-        "history_stride": int(history_stride),
-    }
-    st.success("Config updated.")
+st.session_state["current_config"] = {
+    "nt_pulse": int(nt_pulse),
+    "dt": float(dt),
+    "t_dephase": float(t_dephase),
+    "offsets_min": float(offsets_min),
+    "offsets_max": float(offsets_max),
+    "offsets_n": int(offsets_n),
+    "b1_min": float(b1_min),
+    "b1_max": float(b1_max),
+    "b1_n": int(b1_n),
+    "lam_rf": float(lam_rf),
+    "lam_s": float(lam_s),
+    "target": [float(target_mx), float(target_my), float(target_mz)],
+    "init_ux_value": float(init_ux_value),
+    "init_ux_add": float(init_ux_add),
+    "init_uy_value": float(init_uy_value),
+    "init_uy_add": float(init_uy_add),
+    "bound_ux_min": float(bound_ux_min),
+    "bound_ux_max": float(bound_ux_max),
+    "bound_uy_min": float(bound_uy_min),
+    "bound_uy_max": float(bound_uy_max),
+    "solver_maxiter": int(solver_maxiter),
+    "solver_ftol": float(solver_ftol),
+    "history_stride": int(history_stride),
+}
 
 st.divider()
 
@@ -364,6 +419,7 @@ with run_col:
         _save_config(config_path, st.session_state["current_config"])
         grad_method = st.session_state.get("grad_method", "analytic")
         autodiff_jit = bool(st.session_state.get("autodiff_jit", False))
+        opt_method = st.session_state.get("opt_method", "L-BFGS")
         if grad_method == "autodiff":
             try:
                 import jax  # noqa: F401
@@ -381,6 +437,8 @@ with run_col:
             run_id,
             "--grad-method",
             grad_method,
+            "--opt-method",
+            opt_method,
         ]
         if autodiff_jit:
             cmd.append("--autodiff-jit")

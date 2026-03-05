@@ -24,14 +24,16 @@ def test_save_run_creates_files(tmp_path: Path) -> None:
         b1_max=1.1,
         b1_n=2,
         lam_rf=1e-3,
+        lam_s=0.0,
         target=(-1.0, 0.0, 0.0),
-        init_r_value=1.0,
-        init_r_add=0.0,
-        init_theta_value=0.0,
-        bound_r_min=-2.0,
-        bound_r_max=2.0,
-        bound_theta_min=-3.141592653589793,
-        bound_theta_max=3.141592653589793,
+        init_ux_value=1.0,
+        init_ux_add=0.0,
+        init_uy_value=0.0,
+        init_uy_add=0.0,
+        bound_ux_min=-2.0,
+        bound_ux_max=2.0,
+        bound_uy_min=-2.0,
+        bound_uy_max=2.0,
         solver_maxiter=2,
         solver_ftol=1e-6,
         history_stride=1,
@@ -75,5 +77,7 @@ def test_save_run_creates_files(tmp_path: Path) -> None:
     assert loaded.meta
     assert loaded.history
     assert loaded.final
+    assert "ux_opt" in loaded.final
+    assert "uy_opt" in loaded.final
     assert "r_opt" in loaded.final
     assert "theta_opt" in loaded.final
